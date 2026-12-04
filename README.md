@@ -1,77 +1,66 @@
-# Getting Started with Create React App
+# Jay Asset
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+A web app that shows how to split a portfolio each month under tactical asset-allocation strategies (PAA, DAA, VAA, CDM, GEM, GTAA, LAA and static allocations), in English and Korean.
 
-## Deployment
+**Live:** https://asset.jehyeonlee.net
 
-- Frontend: push to `main`; AWS Amplify builds and deploys automatically.
-- Backend: `.\scripts\deploy-backend.ps1` (AWS SAM, see `template.yaml`).
+## How it works
 
-Full procedure, one-time setup, and troubleshooting: [docs/deployment.md](docs/deployment.md).
+```
+asset.jehyeonlee.net  (React, AWS Amplify Hosting)
+        │
+        ▼
+Lambda Function URL ── one Lambda (AWS SAM), handler: backend/lambda_handler.py
+        ├─ /api/* requests                            → Flask app (backend/app.py)
+        ├─ market_data_ingest   weekdays 21:00 ET     ← EventBridge Scheduler
+        └─ performance_refresh  1st of month 08:00 ET ← EventBridge Scheduler
+        ▼
+DynamoDB: daily prices · strategy performance · response cache
+```
 
-## Available Scripts
+- **Daily price pipeline:** after each US market close, a scheduled job loads daily prices from Tiingo into DynamoDB and back-fills days it missed (`backend/market/ingest.py`).
+- **Strategies:** each strategy reads prices only from DynamoDB and returns target weights and share counts for the amount the user enters (`backend/strategies/`).
+- **Performance:** a monthly job backtests the strategies and stores the results, so the page shows them without recomputing (`backend/performance/`).
+- **Caching:** API results are cached in DynamoDB. Keys combine the strategy, its normalized parameters, the day and a hash of the strategy code, so a deploy never serves stale plans (`backend/cache/`).
+- **Infrastructure as code:** the Lambda, schedules and permissions are defined in `template.yaml` (AWS SAM). The DynamoDB tables are existing tables that the stack references by name only.
 
-In the project directory, you can run:
+## Tech
 
-### `npm start`
+React, MUI · Python, Flask · AWS Lambda, DynamoDB, EventBridge Scheduler, SAM, Amplify · Tiingo API · Docker (DynamoDB Local)
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+## Run locally
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+Backend (details in [backend/README.md](backend/README.md)):
 
-### `npm test`
+```powershell
+.\scripts\load-backend-env.ps1   # points the backend at the AWS tables
+cd backend
+python app.py                    # http://localhost:5000
+```
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+To run against DynamoDB Local in Docker instead, see [docs/dynamodb-local.md](docs/dynamodb-local.md).
 
-### `npm run build`
+Frontend:
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+```powershell
+npm install
+npm start                        # http://localhost:3000
+```
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+## Deploy
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+- Frontend: push to `main`, and AWS Amplify builds and deploys it.
+- Backend: `.\scripts\deploy-backend.ps1` (AWS SAM).
 
-### `npm run eject`
+Full procedure, one-time setup and troubleshooting are in [docs/deployment.md](docs/deployment.md) (Korean).
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+## API
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+| Method | Path | Returns |
+|---|---|---|
+| GET | `/api/strategies` | Available strategies and their parameters |
+| POST | `/api/calculate` | Target allocation and share counts for a strategy and amount |
+| GET | `/api/performance` | Stored backtest results |
+| GET | `/api/health` | Health check |
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
-
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
-
-### Code Splitting
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
-
-### Analyzing the Bundle Size
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
-
-### Making a Progressive Web App
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
-
-### Advanced Configuration
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
-
-### Deployment
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
-
-### `npm run build` fails to minify
-
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+To add a strategy, follow [backend/NEW_STRATEGY_CHECKLIST.md](backend/NEW_STRATEGY_CHECKLIST.md).
